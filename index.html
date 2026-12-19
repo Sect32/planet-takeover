@@ -25,7 +25,7 @@ nav{display:flex;justify-content:space-between;margin:16px 0}
 <section><canvas></canvas></section><button id=fire disabled>Charge to 100</button><footer></footer></main>
 <aside><article><small id=tag></small><h1></h1><nav></nav><p id=help></p><button id=go></button><button id=again>New map</button></article></aside>
 <script>
-const $=s=>document.querySelector(s), canvas=$('canvas'),c=canvas.getContext('2d'),art=new Image()
+let $=s=>document.querySelector(s), canvas=$('canvas'),c=canvas.getContext('2d'),art=new Image()
 art.src='Planets.png'
 const sprites=[[255,247,201],[768,246,200],[1287,248,202],[252,718,215],[765,721,212],[1281,721,209]]
 const colors=['#aebbd2','#32eaff','#ff425b','#d55aff']
@@ -45,25 +45,44 @@ function gravity(dt){
  hole.r+=dt*.58
  for(let p of P){
  if(dist(p,hole)>hole.r+p.r*.65)continue
- falling.push({p,time:clock,d:dist(p,hole),theta:Math.atan2(p.y-hole.y,p.x-hole.x)})
+ let img=document.createElement('canvas');img.width=img.height=288
+ let main=c;c=img.getContext('2d');c.scale(2,2);c.translate(72-p.x,72-p.y)
+ planet(p,true);c=main
+ falling.push({p,img,time:clock,d:dist(p,hole),theta:Math.atan2(p.y-hole.y,p.x-hole.x)})
  if(selected===p)selected=null
  if(armed===p)armed=null
  if(drag?.a===p)drag=null
  if(p.t===1)say('A blue planet fell into the black hole')
  }
  P=P.filter(p=>!falling.some(f=>f.p===p))
- for(let p of P)p.routes=p.routes.filter(b=>P.includes(b)&&!blocked(p,b))
- falling=falling.filter(f=>clock-f.time<(f.p?5:1.5))
+ for(let p of P)p.routes=p.routes.filter(b=>P.includes(b))
+ falling=falling.filter(f=>clock-f.time<(f.p?8:1.5))
 }
 function drawFall(){
- for(let {p,time,d,theta,t} of falling){
- let u=(clock-time)/(p?5:1.5),a=theta+u*u*5
- c.save();c.translate(hole.x+Math.cos(a)*d*(1-u),hole.y+Math.sin(a)*d*(1-u))
- c.scale(1-u,1-u);c.rotate(u*6)
- if(p){c.translate(-p.x,-p.y);planet(p)}else fighter(colors[t])
+ for(let {p,img,time,d,theta,t} of falling){
+ let u=(clock-time)/(p?8:1.5),a=theta+u*u*(p?3:5)
+ c.save();c.translate(hole.x,hole.y);c.rotate(a)
+ if(!p){c.translate(d*(1-u),0);c.scale(1-u,1-u);fighter(colors[t]);c.restore();continue}
+ let R=d*(1-u*u),bend=Math.sin(Math.PI*u),size=1-u**3
+ c.globalAlpha=Math.min(1,(1-u)*6)
+ for(let i=1;i<=4;i++){
+ c.beginPath();c.arc(0,0,R+i*4,-bend*.85,bend*.24)
+ c.strokeStyle=i%2?'#ffb27566':'#9cfaff77';c.lineWidth=1.5;c.stroke()
+ }
+ // Bend successive slices of the body along a spiral toward the event horizon.
+ for(let i=0;i<144;i++){
+ let y=i-72,k=y/72,angle=k*bend*.94
+ c.save();c.rotate(angle);c.translate(R-15*bend*k*k,0)
+ c.scale(size*(1-.69*bend),size);c.translate(0,y)
+ c.rotate(-Math.PI/2)
+ let width=2+(.94*bend*(R+45)/72)/Math.max(.08,size)
+ c.drawImage(img,2*(143-i),0,2,288,-width,-72,width+1,144)
+ c.restore()
+ }
  c.restore()
  }
 }
+function lanes(p){return p.routes.filter(b=>!blocked(p,b)).slice(0,cap(p))}
 function blocked(a,b){
  const dx=b.x-a.x,dy=b.y-a.y
  let u=Math.max(0,Math.min(1,((hole.x-a.x)*dx+(hole.y-a.y)*dy)/(dx*dx+dy*dy)))
@@ -71,8 +90,8 @@ function blocked(a,b){
 }
 function say(msg){notice=msg;until=clock+2}
 function strike(a,b){
- if(!a||!b||a.t===b.t||!ready(a)||off(b))return
- a.reload=clock+45;b.wake=clock+30;b.routes=[]
+ if(!a||!b||!ready(a)||off(b))return
+ a.n-=50;a.reload=clock+45;b.wake=clock+30;b.routes=[]
  for(let p of P)p.routes=p.routes.filter(q=>q!==b)
  F=F.filter(f=>f.a!==b&&f.b!==b)
  fx.push({p:b,time:clock,color:'#ffda62'})
@@ -80,7 +99,7 @@ function strike(a,b){
  say('Nuclear strike · See you in 1,000 years')
 }
 $('#fire').onclick=()=>{
- armed=armed?null:P.find(p=>p.t===1&&ready(p))
+ armed=armed?null:selected&&selected.t===1&&ready(selected)?selected:P.find(p=>p.t===1&&ready(p))
  selected=drag=null;hud()
 }
 let level=0,P=[],F=[],fx=[],running=false,clock=0,next=[],drag=null,selected=null,scale,ox,oy,mode,notice='',until=0
@@ -100,6 +119,9 @@ function reset(i){
  let n=t?[5,10,5,10,10][i]:4+Math.floor(rand(6+i))
  let p={x:(flip?380-x:x)+rand(14)-7,y:y+rand(18)-9,t,n,kind:bag.splice(Math.floor(rand(bag.length)),1)[0],routes:[],send:0,k:0}
  p.r=radius(p);return p})
+ let sites=P.filter(p=>!p.t),slot=Math.floor(rand(sites.length))
+ sites[slot].hull=1;sites[(slot+1)%sites.length].hull=2
+ if(i>=2)sites[(slot+2)%sites.length].hull=3
  $('#sector').textContent='Sector 0'+(i+1)+' / 05';$('#nameplate').textContent=levels[i][0]
  $('#bar').innerHTML=colors.slice(1).map(color=>'<i style="background:'+color+'"></i>').join('')
  hud()
@@ -111,18 +133,18 @@ function hud(){
  let available=P.some(p=>p.t===1&&ready(p))
  let delay=Math.ceil(Math.min(...P.filter(p=>p.t===1&&p.n===100&&!off(p)).map(p=>p.reload-clock)))
  fire.disabled=!available
- let msg=armed?'Cancel targeting':available?'☢  Nuclear strike':charge===100?'☢  Recharging · '+delay+'s':'☢  Nuclear charge   '+charge+' / 100'
+ let msg=armed?'Cancel targeting':available?'☢  Nuclear strike · −50':charge===100?'☢  Recharging · '+delay+'s':'☢  Nuclear charge   '+charge+' / 100'
  if(fire.textContent!==msg)fire.textContent=msg
- $('footer').textContent=armed?'Tap a rival or neutral world to disable it for 1,000 years':clock<until?notice:selected?'Tap a destination • Repeat to disconnect':'Drag from blue to send  ·  Swipe across a route to cut'
+ $('footer').textContent=armed?'Tap ANY target · Friendly fire is on':clock<until?notice:selected?'Tap a destination · Swipe across a lane to cut':'Drag from blue to send  ·  Swipe across a route to cut'
 }
 function dialog(m){
  armed=null;mode=m;running=false;drag=selected=null;$('aside').hidden=false
  const start=m==='menu',win=m==='win',paused=m==='pause'
- $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.2':levels[level][0]
+ $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.3':levels[level][0]
  $('h1').textContent=start?'Planet Takeover':paused?'Paused':win?(level===4?'Galaxy secured':'Sector secured'):'Fleet lost'
  $('nav').hidden=!start
  $('nav').replaceChildren(...levels.map(([name],i)=>{let b=document.createElement('button');b.textContent=i+1;b.className=i===level?'active':'';b.onclick=()=>{reset(i);dialog('menu')};return b}))
- $('#help').innerHTML=start||paused?'<b>Your planets wear cyan wings.</b> Drag from a blue planet to reinforce a colony or attack. Swipe through a route to cut it.<br><br>Reverse a friendly route by dragging back. Full slots? The oldest route moves. Reinforce to unlock more at 10 and 30. At 100, shut down a world for 1,000 years (30s). Watch the growing black hole!':win?'Your fleet controls this sector.':'Try expanding to nearby gray planets first.'
+ $('#help').innerHTML=start||paused?'<b>Your planets wear cyan wings.</b> Drag from a blue planet to reinforce a colony or attack. Swipe through a route to cut it.<br><br>Reverse a friendly route by dragging back. Full slots? The oldest route moves. Reinforce to unlock more at 10 and 30. Dashed lanes are paused. At 100, spend 50 to nuke any target, even yours. After 1,000 years (30s) it resets to neutral.':win?'Your fleet controls this sector.':'Try expanding to nearby gray planets first.'
  $('#go').textContent=start?'Play · '+levels[level][0]:paused?'Resume':win?(level===4?'Play again':'Next sector'):'Retry'
  $('#again').textContent=start?'Shuffle planets':paused?'Restart with new map':'Choose sector'
 }
@@ -135,9 +157,15 @@ function connect(a,b){
  if(a===b||a.t!==1)return
  if(off(a)||off(b))return say('Planet offline')
  if(blocked(a,b))return say('Black hole · Route via another planet')
- if(a.routes.includes(b)){a.routes=a.routes.filter(q=>q!==b);return}
+ if(a.routes.includes(b)){
+ if(!lanes(a).includes(b))a.routes=[b,...a.routes.filter(q=>q!==b)]
+ return
+ }
  if(b.t===a.t)b.routes=b.routes.filter(q=>q!==a)
- if(a.routes.length>=cap(a))a.routes.shift()
+ if(a.routes.length>=cap(a)){
+ let old=a.routes.find(q=>!lanes(a).includes(q))||a.routes[0]
+ a.routes=a.routes.filter(q=>q!==old)
+ }
  a.routes.push(b)
  until=0
 }
@@ -152,15 +180,20 @@ canvas.onpointerdown=e=>{
 }
 canvas.onpointermove=e=>{
  if(drag?.id!==e.pointerId)return
- let q=pos(e),s=drag.q
- if(!armed&&!drag.a&&dist(q,drag.start)>7)for(let p of P)if(p.t===1)p.routes=p.routes.filter(b=>!(side(p,b,s)*side(p,b,q)<=0&&side(s,q,p)*side(s,q,b)<=0))
+ let q=pos(e)
  drag.q=q
 }
 canvas.onpointerup=e=>{
  if(drag?.id!==e.pointerId)return
  canvas.onpointermove(e)
  let {a,start,q}=drag,b=hit(q);drag=null
- if(armed){if(b&&b.t!==1&&!off(b)){strike(armed,b);armed=null}hud();return}
+ if(armed){if(b&&!off(b)){strike(armed,b);armed=null}hud();return}
+ if(!a&&!hit(start)&&!b&&dist(start,q)>24){
+ for(let p of P)if(p.t===1)p.routes=p.routes.filter(end=>{
+ let l=dist(p,end),v=side(p,end,start)/l,w=side(p,end,q)/l
+ return !(v*w<0&&Math.min(Math.abs(v),Math.abs(w))>6&&side(start,q,p)*side(start,q,end)<0)
+ })
+ }
  if(dist(start,q)<10){
  if(selected&&b){connect(selected,b);selected=null}else selected=a
  }else{if(a&&b)connect(a,b);selected=null}
@@ -184,14 +217,20 @@ function think(t){
  next[t]=clock+3.6-level*.39+rand(.6)
 }
 function step(dt){
- clock+=dt;gravity(dt)
+ clock+=dt
+ for(let p of P)if(p.wake&&p.wake<=clock){
+ p.t=0;p.n=0;p.wake=0;p.reload=0;p.send=0;p.kind=3;p.hull=0;p.ash=true
+ fx.push({p,time:clock,color:'#cfd5e0'})
+ }
+ gravity(dt)
  for(let t of [2,3])if(clock>next[t])think(t)
  for(let p of P)if(p.t&&!off(p)){
  let rate=(tier(p)+1)*(p.t===1?1:.56+.09*level)
 
  p.send=Math.min(1,p.send+dt*(rate+.85))
- if(p.routes.length&&p.send>=1){
- let b=p.routes[p.k++%p.routes.length];p.send=0
+ let active=lanes(p)
+ if(active.length&&p.send>=1){
+ let b=active[p.k++%active.length];p.send=0
  F.push({a:p,b,t:p.t,u:0,d:dist(p,b)})
  }}
  F=F.filter(f=>{
@@ -211,8 +250,9 @@ function step(dt){
  }
  return false
  })
- for(let p of P)if(p.routes.length>cap(p))p.routes.length=cap(p)
+
  fx=fx.filter(x=>clock-x.time<.65)
+ if(falling.some(f=>f.p?.t&&!P.some(p=>p.t===f.p.t)))return hud()
  if(!P.some(p=>p.t===1))dialog('loss')
  else if(!P.some(p=>p.t>1))dialog('win')
  hud()
@@ -222,16 +262,79 @@ function circle(x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2)}
 function line(a,b,color,w=2){
  c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()
 }
-function planet(p){
+function machine(type,r,color){
+ c.save();c.scale(r/30,r/30)
+ const armor='#cbdcf2',steel='#51658c',dark='#101d3b',light=color===colors[0]?'#ffce78':color
+ if(type===2){
+ c.rotate(.48)
+ for(let dir of [-1,1]){
+ c.save();c.scale(dir,1)
+ poly(steel,[[1,-43],[13,-19],[17,-4],[42,25],[39,31],[15,21],[9,38],[0,32]])
+ poly(armor,[[0,-46],[9,-20],[12,1],[4,28],[0,32]])
+ poly(armor,[[12,-9],[39,23],[20,15],[12,4]])
+ poly(dark,[[15,1],[30,19],[16,13]])
+ poly(light,[[21,9],[33,21],[23,17]])
+ for(let x of [8,19,29]){
+ c.fillStyle=dark;c.fillRect(x,15,6,13);c.fillStyle=light;c.fillRect(x,26,6,3)
+ poly('#77faff',[[x,29],[x+6,29],[x+3,35+Math.sin(clock*8+x)*3]])
+ }
+ c.restore()
+ }
+ }else{
+ c.rotate(clock*.12)
+ let count=type===1?8:3
+ for(let i=0;i<count;i++){
+ c.rotate(Math.PI*2/count)
+ c.fillStyle=steel;c.fillRect(-4,-36,8,36)
+ c.beginPath();c.arc(0,0,28,0,Math.PI*1.8/count);c.strokeStyle=armor;c.lineWidth=8;c.stroke()
+ c.strokeStyle=light;c.lineWidth=2;c.stroke()
+ c.fillStyle=dark;c.fillRect(-6,-39,12,15);c.fillStyle=armor;c.fillRect(-5,-38,10,8)
+ c.fillStyle=light;c.fillRect(-4,-35,8,2)
+ if(type===3){
+ poly(steel,[[-16,-24],[0,-48],[16,-24],[0,-18]])
+ poly(armor,[[0,-48],[16,-24],[2,-29]])
+ poly(light,[[-5,-28],[0,-40],[5,-28]])
+ }
+ }
+ }
+ circle(0,0,19);c.fillStyle=dark;c.fill();c.strokeStyle=light;c.lineWidth=2;c.stroke()
+ c.restore()
+}
+function fallout(p,r){
+ let age=30+clock-p.wake
+ c.save();circle(0,0,r+3);c.clip()
+ let g=c.createRadialGradient(0,0,1,0,0,r+3)
+ g.addColorStop(0,'#140d16');g.addColorStop(.7,'#392620');g.addColorStop(1,'#e0702c')
+ c.fillStyle=g;c.fillRect(-60,-60,120,120)
+ for(let i=0;i<18;i++){
+ c.rotate(2.4);c.beginPath();c.moveTo(r,0);c.lineTo(.83*r,3);c.lineTo(.6*r,-2);c.strokeStyle='#ffab4088';c.lineWidth=1;c.stroke()
+ }
+ c.restore()
+ c.save();c.translate(0,-r-5);c.scale(Math.min(1,.3+age*2),Math.min(1,.3+age*2))
+ c.fillStyle='#875035';c.fillRect(-5,-20,10,23)
+ for(let i=0;i<12;i++){
+ let x=17*Math.cos(i*2.4),y=-19+6*Math.sin(i*2.4+clock)
+ circle(x,y,8+2*Math.sin(clock+i));c.fillStyle=i<5?'#fa952e':i<9?'#8b5947':'#553e40';c.fill()
+ }
+ c.restore()
+ c.fillStyle='#ffdb43';circle(0,-r-1,10);c.fill()
+ c.fillStyle='#150f19';circle(0,-r-1,1.8);c.fill()
+ for(let j=0;j<3;j++){let a=j*2*Math.PI/3;c.beginPath();c.arc(0,-r-1,8,a,a+1.05);c.arc(0,-r-1,3,a+1.05,a,true);c.fill()}
+}
+function planet(p,plain=false){
  let color=colors[p.t],l=tier(p),r=p.r+=(radius(p)-p.r)*.13
  c.save();c.translate(p.x,p.y)
- if(armed===p||selected===p||drag?.a===p||drag?.a&&hit(drag.q)===p){
+ if(!plain&&(armed===p||selected===p||drag?.a===p||drag?.a&&hit(drag.q)===p)){
  c.strokeStyle='white';c.lineWidth=2;circle(0,0,r+7);c.stroke()}
+ if(p.hull)machine(p.hull,r,color)
+ else{
  c.shadowBlur=15;c.shadowColor=color;c.fillStyle=color;circle(0,0,r+2);c.fill();c.shadowBlur=0
  c.save();circle(0,0,r);c.clip()
  let [x,y,s]=sprites[p.kind]
+ if(p.ash&&!p.t){c.fillStyle='#999';c.fillRect(-r,-r,2*r,2*r);c.globalCompositeOperation='luminosity'}
  if(art.naturalWidth)c.drawImage(art,x-s,y-s,s*2,s*2,-r,-r,2*r,2*r)
- if(!p.t){c.fillStyle='#252e48a6';c.fillRect(-r,-r,r*2,r*2)}
+ c.globalCompositeOperation='source-over'
+ if(!p.t&&!p.ash){c.fillStyle='#252e48a6';c.fillRect(-r,-r,r*2,r*2)}
  c.restore()
  if(p.t){
  for(let j=-l;j<=l;j++){
@@ -242,9 +345,11 @@ function planet(p){
  }
  if(l===4){c.beginPath();c.ellipse(0,0,r+9,r*.48,-.45,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=2;c.stroke()}
  }
+ }
+ if(plain){c.restore();return}
  c.textAlign='center';c.textBaseline='middle';c.font='900 '+Math.round(r*.84)+'px system-ui';c.lineJoin='round';c.lineWidth=5;c.strokeStyle='#080d26';c.fillStyle='white'
  c.strokeText(Math.floor(p.n),0,1);c.fillText(Math.floor(p.n),0,1)
- if(p.t===1){
+ if(p.t===1&&!off(p)){
  c.strokeStyle='#46f8ff';c.lineWidth=3
  for(let j of [0,Math.PI]){
  c.beginPath();c.arc(0,0,r+6,j-.95,j+.95);c.stroke()
@@ -254,10 +359,10 @@ function planet(p){
  line({x:r+3,y:1},{x:r+13,y:-6},'white',2);c.restore()
  }
  c.fillStyle='#062644';c.fillRect(-17,r-5,34,13)
- for(let j=0;j<cap(p);j++){circle((j-(cap(p)-1)/2)*9,r+1,3);c.strokeStyle=color;c.lineWidth=1;c.stroke();if(j<p.routes.length){c.fillStyle=color;c.fill()}}
+ for(let j=0;j<cap(p);j++){circle((j-(cap(p)-1)/2)*9,r+1,3);c.strokeStyle=color;c.lineWidth=1;c.stroke();if(j<lanes(p).length){c.fillStyle=color;c.fill()}}
  }
  if(off(p)){
- circle(0,0,r+3);c.fillStyle='#101426ed';c.fill()
+ fallout(p,r)
  c.beginPath();c.arc(0,0,r+3,-Math.PI/2,-Math.PI/2+Math.PI*2*(p.wake-clock)/30);c.strokeStyle='#ffbf4e';c.lineWidth=3;c.stroke()
  c.fillStyle='#ffd069';c.font='bold 10px system-ui';c.fillText('YEARS',0,9);c.font='bold 15px system-ui';c.fillText(years(p),0,-5)
  }
@@ -305,7 +410,10 @@ function fighter(color){
 function draw(){
  c.clearRect(-ox/scale,-oy/scale,canvas.clientWidth/scale,canvas.clientHeight/scale)
  for(let [x,y,r] of stars){c.fillStyle='rgba(205,224,255,'+(.45+.25*Math.sin(x+clock))+')';circle(x,y,r);c.fill()}
- for(let a of P)for(let b of a.routes)highway(a,b)
+ for(let a of P)for(let b of a.routes){
+ if(lanes(a).includes(b))highway(a,b)
+ else{c.save();c.setLineDash([5,7]);line(a,b,blocked(a,b)?'#ff9453':'#74adc6',2);c.restore()}
+ }
  vortex();drawFall()
  if(drag){c.setLineDash([6,5]);line(drag.a||drag.start,drag.q,drag.a&&blocked(drag.a,drag.q)?'#ff714f':'white');c.setLineDash([])}
  for(let {a,b,u,t} of F){
