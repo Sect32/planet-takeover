@@ -18,9 +18,11 @@ p{color:#d1dcff;font-size:14px;line-height:1.5}
 nav{display:flex;justify-content:space-between;margin:16px 0}
 .active,#go{background:linear-gradient(#83faff,#29ccff);border-color:#aefcff;color:#031734}
 #go,#again{width:100%;margin-top:8px}b{color:#65efff}[hidden]{display:none}
+#fire{color:#ffe064;background:#251e36;border-color:#ffbd44;width:100%;font-size:14px}
+#fire:disabled{color:#a9b7dc;background:#101938;border-color:#2b385e;min-height:44px}
 </style>
 <main><header><button id=menu aria-label="Select level">☷</button><div><small id=sector></small><span id=nameplate></span></div><button id=pause aria-label=Pause>Ⅱ</button></header><div id=bar></div>
-<section><canvas></canvas></section><footer></footer></main>
+<section><canvas></canvas></section><button id=fire disabled>Charge to 100</button><footer></footer></main>
 <aside><article><small id=tag></small><h1></h1><nav></nav><p id=help></p><button id=go></button><button id=again>New map</button></article></aside>
 <script>
 const $=s=>document.querySelector(s), canvas=$('canvas'),c=canvas.getContext('2d'),art=new Image()
@@ -31,8 +33,30 @@ const levels=[
 ['First contact',[[190,511,1],[190,89,2],[86,290],[294,310],[190,200]]],
 ['Twin currents',[[90,500,1],[290,100,2],[284,493],[95,110],[83,297],[296,305],[190,387],[190,210]]],
 ['Three fronts',[[190,510,1],[80,100,2],[300,100,3],[80,375],[300,375],[190,242],[63,225],[317,225]]],
-['The belt',[[83,510,1],[294,510,1],[82,90,2],[298,90,3],[190,146],[86,233],[292,233],[190,302],[75,377],[305,377]]],
+['The belt',[[190,510,1],[80,484],[300,484],[82,90,2],[298,90,3],[190,146],[86,233],[292,233],[190,302],[75,377],[305,377]]],
 ['Last orbit',[[190,515,1],[75,96,2],[305,96,3],[190,77],[68,463],[312,463],[190,365],[190,220],[64,287],[316,287],[76,191],[304,191]]]]
+let hole,armed=null
+const cap=p=>p.n>=30?3:p.n>=10?2:1
+const off=p=>p.wake>clock
+function blocked(a,b){
+ const dx=b.x-a.x,dy=b.y-a.y
+ let u=Math.max(0,Math.min(1,((hole.x-a.x)*dx+(hole.y-a.y)*dy)/(dx*dx+dy*dy)))
+ return Math.hypot(a.x+u*dx-hole.x,a.y+u*dy-hole.y)<hole.r+6
+}
+function say(msg){notice=msg;until=clock+2}
+function strike(a,b){
+ if(!a||!b||a.t===b.t||a.n<100||off(a)||off(b))return
+ a.n=50;b.wake=clock+30;b.routes=[]
+ for(let p of P)p.routes=p.routes.filter(q=>q!==b)
+ F=F.filter(f=>f.a!==b&&f.b!==b)
+ fx.push({p:b,time:clock,color:'#ffda62'})
+ if(selected===b)selected=null
+ say('Nuclear strike · Target offline for 30s')
+}
+$('#fire').onclick=()=>{
+ armed=armed?null:P.find(p=>p.t===1&&p.n>=100&&!off(p))
+ selected=drag=null;hud()
+}
 let level=0,P=[],F=[],fx=[],running=false,clock=0,next=[],drag=null,selected=null,scale,ox,oy,mode,notice='',until=0
 const rand=n=>Math.random()*n,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 const tier=p=>[10,20,40,70].filter(n=>p.n>=n).length, radius=p=>p.t?24+5*tier(p):22
@@ -43,11 +67,11 @@ function resize(){
 }
 new ResizeObserver(resize).observe(canvas);resize()
 function reset(i){
- level=i;F=[];fx=[];clock=until=0;next=[0,0,3,3.6];selected=drag=null
+ armed=null;hole={x:190,y:[336,300,375,222,292][i],r:[29,31,32,23,22][i]};level=i;F=[];fx=[];clock=until=0;next=[0,0,3,3.6];selected=drag=null
  let bag=[],flip=Math.random()<.5
  P=levels[i][1].map(([x,y,t=0])=>{
  if(!bag.length)bag=[0,1,2,3,4,5]
- let n=t?(t===1?(i===3?26:38):18+i*4):4+Math.floor(rand(6+i))
+ let n=t?[5,10,5,10,10][i]:4+Math.floor(rand(6+i))
  let p={x:(flip?380-x:x)+rand(14)-7,y:y+rand(18)-9,t,n,kind:bag.splice(Math.floor(rand(bag.length)),1)[0],routes:[],send:0,k:0}
  p.r=radius(p);return p})
  $('#sector').textContent='Sector 0'+(i+1)+' / 05';$('#nameplate').textContent=levels[i][0]
@@ -56,16 +80,21 @@ function reset(i){
 }
 function hud(){
  Array.from($('#bar').children).forEach((e,i)=>e.style.flex=P.filter(p=>p.t===i+1).reduce((n,p)=>n+p.n,0)+F.filter(f=>f.t===i+1).length)
- $('footer').textContent=clock<until?notice:selected?'Tap a destination • Repeat to disconnect':'Drag from blue to send  ·  Swipe across a route to cut'
+ if(armed&&(off(armed)||armed.t!==1||armed.n<100))armed=null
+ let fire=$('#fire'),charge=Math.floor(Math.max(0,...P.filter(p=>p.t===1&&!off(p)).map(p=>p.n)))
+ fire.disabled=charge<100
+ let msg=armed?'Cancel targeting':charge===100?'☢  Nuclear strike  ·  −50 points':'☢  Nuclear charge   '+charge+' / 100'
+ if(fire.textContent!==msg)fire.textContent=msg
+ $('footer').textContent=armed?'Tap a rival or neutral world to disable it for 30s':clock<until?notice:selected?'Tap a destination • Repeat to disconnect':'Drag from blue to send  ·  Swipe across a route to cut'
 }
 function dialog(m){
- mode=m;running=false;drag=selected=null;$('aside').hidden=false
+ armed=null;mode=m;running=false;drag=selected=null;$('aside').hidden=false
  const start=m==='menu',win=m==='win',paused=m==='pause'
- $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.0':levels[level][0]
+ $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.1':levels[level][0]
  $('h1').textContent=start?'Planet Takeover':paused?'Paused':win?(level===4?'Galaxy secured':'Sector secured'):'Fleet lost'
  $('nav').hidden=!start
  $('nav').replaceChildren(...levels.map(([name],i)=>{let b=document.createElement('button');b.textContent=i+1;b.className=i===level?'active':'';b.onclick=()=>{reset(i);dialog('menu')};return b}))
- $('#help').innerHTML=start||paused?'<b>You command blue.</b> Drag from a blue planet to reinforce a colony or attack. Swipe through a route to cut it.<br><br>Numbers show strength. Send one more than a gray world’s number to claim it. Capture every rival planet.':win?'Your fleet controls this sector.':'Try expanding to nearby gray planets first.'
+ $('#help').innerHTML=start||paused?'<b>Your planets wear cyan wings.</b> Drag from a blue planet to reinforce a colony or attack. Swipe through a route to cut it.<br><br>Route slots unlock at 1, 10 and 30 points. Go around black holes. At 100, spend 50 to disable a target for 30s. Capture all rivals.':win?'Your fleet controls this sector.':'Try expanding to nearby gray planets first.'
  $('#go').textContent=start?'Play · '+levels[level][0]:paused?'Resume':win?(level===4?'Play again':'Next sector'):'Retry'
  $('#again').textContent=start?'Shuffle planets':paused?'Restart with new map':'Choose sector'
 }
@@ -76,8 +105,10 @@ $('#pause').onclick=()=>dialog('pause');$('#menu').onclick=()=>dialog('menu')
 document.onvisibilitychange=()=>{if(document.hidden&&running)dialog('pause')}
 function connect(a,b){
  if(a===b||a.t!==1)return
+ if(off(a)||off(b))return say('Planet offline')
+ if(blocked(a,b))return say('Black hole · Route via another planet')
  if(a.routes.includes(b))a.routes=a.routes.filter(q=>q!==b)
- else if(a.routes.length<[1,2,2,3,4][tier(a)])a.routes.push(b)
+ else if(a.routes.length<cap(a))a.routes.push(b)
  else{notice='Route limit reached · Cut a line or grow first';until=clock+2}
 }
 function pos(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale}}
@@ -92,13 +123,14 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
  if(drag?.id!==e.pointerId)return
  let q=pos(e),s=drag.q
- if(!drag.a&&dist(q,drag.start)>7)for(let p of P)if(p.t===1)p.routes=p.routes.filter(b=>!(side(p,b,s)*side(p,b,q)<=0&&side(s,q,p)*side(s,q,b)<=0))
+ if(!armed&&!drag.a&&dist(q,drag.start)>7)for(let p of P)if(p.t===1)p.routes=p.routes.filter(b=>!(side(p,b,s)*side(p,b,q)<=0&&side(s,q,p)*side(s,q,b)<=0))
  drag.q=q
 }
 canvas.onpointerup=e=>{
  if(drag?.id!==e.pointerId)return
  canvas.onpointermove(e)
  let {a,start,q}=drag,b=hit(q);drag=null
+ if(armed){if(b&&b.t!==1&&!off(b)){strike(armed,b);armed=null}hud();return}
  if(dist(start,q)<10){
  if(selected&&b){connect(selected,b);selected=null}else selected=a
  }else{if(a&&b)connect(a,b);selected=null}
@@ -106,8 +138,12 @@ canvas.onpointerup=e=>{
 }
 canvas.onpointercancel=()=>drag=null
 function think(t){
- for(let p of P.filter(p=>p.t===t)){
- let choices=P.filter(b=>b.t!==t).map(b=>[b,dist(p,b)*.075+b.n*(b.t ? .65 : 1)-(!b.t?7:0)+rand(5)])
+ for(let p of P.filter(p=>p.t===t&&!off(p))){
+ if(p.n>=100){
+ let target=P.filter(b=>b.t&&b.t!==t&&!off(b)).sort((a,b)=>b.n-a.n)[0]
+ if(target)strike(p,target)
+ }
+ let choices=P.filter(b=>b.t!==t&&!off(b)&&!blocked(p,b)).map(b=>[b,dist(p,b)*.075+b.n*(b.t ? .65 : 1)-(!b.t?7:0)+rand(5)])
  choices.sort((a,b)=>a[1]-b[1])
  p.routes=choices.length&&p.n>4?[choices[0][0]]:[]
  }
@@ -116,7 +152,7 @@ function think(t){
 function step(dt){
  clock+=dt
  for(let t of [2,3])if(clock>next[t])think(t)
- for(let p of P)if(p.t){
+ for(let p of P)if(p.t&&!off(p)){
  let rate=(tier(p)+1)*(p.t===1?1:.56+.09*level)
  p.n=Math.min(100,p.n+dt*rate)
  p.send=Math.min(1,p.send+dt*(rate+.85))
@@ -135,6 +171,7 @@ function step(dt){
  }
  return false
  })
+ for(let p of P)if(p.routes.length>cap(p))p.routes.length=cap(p)
  fx=fx.filter(x=>clock-x.time<.65)
  if(!P.some(p=>p.t===1))dialog('loss')
  else if(!P.some(p=>p.t>1))dialog('win')
@@ -148,7 +185,7 @@ function line(a,b,color,w=2){
 function planet(p){
  let color=colors[p.t],l=tier(p),r=p.r+=(radius(p)-p.r)*.13
  c.save();c.translate(p.x,p.y)
- if(selected===p||drag?.a===p||drag?.a&&hit(drag.q)===p){
+ if(armed===p||selected===p||drag?.a===p||drag?.a&&hit(drag.q)===p){
  c.strokeStyle='white';c.lineWidth=2;circle(0,0,r+7);c.stroke()}
  c.shadowBlur=15;c.shadowColor=color;c.fillStyle=color;circle(0,0,r+2);c.fill();c.shadowBlur=0
  c.save();circle(0,0,r);c.clip()
@@ -166,17 +203,74 @@ function planet(p){
  if(l===4){c.beginPath();c.ellipse(0,0,r+9,r*.48,-.45,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=2;c.stroke()}
  }
  c.textAlign='center';c.textBaseline='middle';c.font='900 '+Math.round(r*.84)+'px system-ui';c.lineJoin='round';c.lineWidth=5;c.strokeStyle='#080d26';c.fillStyle='white'
- c.strokeText(Math.floor(p.n),0,1);c.fillText(Math.floor(p.n),0,1);c.restore()
+ c.strokeText(Math.floor(p.n),0,1);c.fillText(Math.floor(p.n),0,1)
+ if(p.t===1){
+ c.strokeStyle='#46f8ff';c.lineWidth=3
+ for(let j of [0,Math.PI]){
+ c.beginPath();c.arc(0,0,r+6,j-.95,j+.95);c.stroke()
+ }
+ for(let j of [-1,1]){
+ c.save();c.scale(j,1);poly('#12dffa',[[r+1,1],[r+16,-9],[r+11,2],[r+2,8]])
+ line({x:r+3,y:1},{x:r+13,y:-6},'white',2);c.restore()
+ }
+ c.fillStyle='#062644';c.fillRect(-17,r-5,34,13)
+ for(let j=0;j<cap(p);j++){circle((j-(cap(p)-1)/2)*9,r+1,3);c.strokeStyle=color;c.lineWidth=1;c.stroke();if(j<p.routes.length){c.fillStyle=color;c.fill()}}
+ }
+ if(off(p)){
+ circle(0,0,r+3);c.fillStyle='#101426ed';c.fill()
+ c.beginPath();c.arc(0,0,r+3,-Math.PI/2,-Math.PI/2+Math.PI*2*(p.wake-clock)/30);c.strokeStyle='#ffbf4e';c.lineWidth=3;c.stroke()
+ c.fillStyle='#ffd069';c.font='bold 10px system-ui';c.fillText('OFF',0,-9);c.font='bold 15px system-ui';c.fillText(Math.ceil(p.wake-clock)+'s',0,8)
+ }
+ c.restore()
+}
+function poly(color,v){
+ c.beginPath();for(let [x,y] of v)c.lineTo(x,y);c.closePath();c.fillStyle=color;c.fill()
+}
+function vortex(){
+ let {x,y,r}=hole;c.save();c.translate(x,y);c.rotate(-.35)
+ let glow=c.createRadialGradient(0,0,0,0,0,r*1.65)
+ glow.addColorStop(0,'#03030b');glow.addColorStop(.52,'#ff7d24');glow.addColorStop(1,'#fe482000')
+ circle(0,0,r*1.65);c.fillStyle=glow;c.fill()
+ for(let i=0;i<12;i++){
+ c.beginPath();c.ellipse(0,0,r*(1+i*.05),r*(.38+i*.026),0,i+clock*2,i+clock*2+2.5)
+ c.strokeStyle=i%2?'#ff974d':'#ffe7ab';c.lineWidth=1.4;c.stroke()
+ }
+ circle(0,0,r*.83);c.fillStyle='#02020a';c.fill();c.strokeStyle='#fff3bf';c.lineWidth=2;c.stroke()
+ c.restore()
+}
+function highway(a,b){
+ let color=colors[a.t]
+ c.save();c.translate(a.x,a.y);c.rotate(Math.atan2(b.y-a.y,b.x-a.x))
+ let d=dist(a,b)
+ c.fillStyle=color+'36';c.fillRect(0,-9,d,18)
+ c.fillStyle='#071532';c.fillRect(0,-5,d,10)
+ for(let y of [-5,5])line({x:0,y},{x:d,y},color,1.7)
+ c.globalAlpha=.7
+ for(let x=clock*28%28;x<d;x+=28)poly(color,[[x,-3],[x+5,0],[x,3],[x+2,0]])
+ c.restore()
+}
+function fighter(color){
+ for(let j of [-1,1]){
+ c.save();c.scale(1,j)
+ poly(color,[[-5,2],[-17-Math.sin(clock*30)*3,4],[-5,5]])
+ poly('#cfeaff',[[6,0],[-6,8],[-8,7],[-5,1]])
+ poly(color,[[3,1],[-6,7],[-4,2]])
+ c.fillStyle='#536487';c.fillRect(-8,3,7,2);c.fillStyle='white';c.fillRect(-9,3,2,2)
+ c.restore()
+ }
+ poly('white',[[11,0],[-4,-3],[-7,0],[-4,3]])
+ poly('#112447',[[6,0],[0,-2],[-2,0],[0,2]])
+ c.fillStyle=color;c.fillRect(-6,-1,4,2)
 }
 function draw(){
  c.clearRect(-ox/scale,-oy/scale,canvas.clientWidth/scale,canvas.clientHeight/scale)
  for(let [x,y,r] of stars){c.fillStyle='rgba(205,224,255,'+(.45+.25*Math.sin(x+clock))+')';circle(x,y,r);c.fill()}
- for(let a of P)for(let b of a.routes){line(a,b,colors[a.t]+'35',6);line(a,b,colors[a.t],1.5)}
- if(drag){c.setLineDash([6,5]);line(drag.a||drag.start,drag.q,'white');c.setLineDash([])}
+ for(let a of P)for(let b of a.routes)highway(a,b)
+ vortex()
+ if(drag){c.setLineDash([6,5]);line(drag.a||drag.start,drag.q,drag.a&&blocked(drag.a,drag.q)?'#ff714f':'white');c.setLineDash([])}
  for(let {a,b,u,t} of F){
  c.save();c.translate(a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u);c.rotate(Math.atan2(b.y-a.y,b.x-a.x))
- c.fillStyle=colors[t];c.beginPath();c.moveTo(-4,-2);c.lineTo(-14,0);c.lineTo(-4,2);c.fill()
- c.beginPath();c.moveTo(8,0);c.lineTo(-5,-6);c.lineTo(-3,0);c.lineTo(-5,6);c.closePath();c.fill();c.strokeStyle='white';c.lineWidth=1.2;c.stroke();c.fillStyle='#081735';circle(1,0,2);c.fill();c.restore()
+ fighter(colors[t]);c.restore()
  }
  for(let p of P)planet(p)
  for(let f of fx){let k=(clock-f.time)/.65;c.globalAlpha=1-k;c.strokeStyle=f.color;c.lineWidth=4;circle(f.p.x,f.p.y,25+k*48);c.stroke();c.globalAlpha=1}
