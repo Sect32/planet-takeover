@@ -141,11 +141,11 @@ function hud(){
 function dialog(m){
  armed=null;mode=m;running=false;drag=selected=null;$('aside').hidden=false
  const start=m==='menu',win=m==='win',paused=m==='pause'
- $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.5':levels[level][0]
+ $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.6':levels[level][0]
  $('h1').textContent=start?'Planet Takeover':paused?'Paused':win?(level===4?'Galaxy secured':'Sector secured'):'Fleet lost'
  $('nav').hidden=!start
  $('nav').replaceChildren(...levels.map(([name],i)=>{let b=document.createElement('button');b.textContent=i+1;b.className=i===level?'active':'';b.onclick=()=>{reset(i);dialog('menu')};return b}))
- $('#help').innerHTML=start||paused?'<b>Your planets wear cyan wings.</b> Drag from a blue planet to reinforce a colony or attack. Swipe through a route to cut it.<br><br>Cut a route before replacing or reversing it. Paused routes keep their slots. Reinforce to unlock more at 10 and 30. Dashed lanes are paused. At 100, spend 50 to nuke any target, even yours. Fallout lasts 1,000 years (30s). Disable or capture the last rival to win.':win?'Your fleet controls this sector.':'Try expanding to nearby gray planets first.'
+ $('#help').innerHTML=start||paused?'<b>Your planets wear cyan wings.</b> Drag from a blue planet to reinforce a colony or attack. Swipe through a route to cut it.<br><br>Drag back along a friendly route to reverse it. Cut first to change destinations when full. Paused routes keep their slots. Reinforce to unlock more at 10 and 30. Dashed lanes are paused. At 100, spend 50 to nuke any target, even yours. Fallout lasts 1,000 years (30s). Disable or capture the last rival to win.':win?'Your fleet controls this sector.':'Try expanding to nearby gray planets first.'
  $('#go').textContent=start?'Play · '+levels[level][0]:paused?'Resume':win?(level===4?'Play again':'Next sector'):'Retry'
  $('#again').textContent=start?'Shuffle planets':paused?'Restart with new map':'Choose sector'
 }
@@ -156,9 +156,10 @@ $('#pause').onclick=()=>dialog('pause');$('#menu').onclick=()=>dialog('menu')
 document.onvisibilitychange=()=>{if(document.hidden&&running)dialog('pause')}
 function connect(a,b){
  if(a===b||a.t!==1||a.routes.length>=cap(a)||a.routes.includes(b))return
- if(b.t===a.t&&b.routes.includes(a))return
  if(off(a)||off(b))return say('Planet offline')
  if(blocked(a,b))return say('Black hole · Route via another planet')
+ // Validate the new direction before removing the old one.
+ if(b.t===a.t&&b.routes.includes(a))b.routes=b.routes.filter(q=>q!==a)
  a.routes.push(b)
  until=0
 }
