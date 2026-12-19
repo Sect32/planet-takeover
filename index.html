@@ -40,7 +40,7 @@ const cap=p=>p.n>=30?3:p.n>=10?2:1
 const off=p=>p.wake>clock
 const ready=p=>p.n===100&&!off(p)&&!(p.reload>clock)
 const years=p=>Math.min(1000,Math.ceil((p.wake-clock)*1000/30))
-let falling=[]
+let finish=null,falling=[]
 function gravity(dt){
  hole.r+=dt*.58
  for(let p of P){
@@ -60,7 +60,7 @@ function gravity(dt){
 }
 function drawFall(){
  for(let {p,img,time,d,theta,t} of falling){
- let u=(clock-time)/(p?8:1.5),a=theta+u*u*(p?3:5)
+ let u=(clock-time)/(p?8:1.5);if(u>=1)continue;let a=theta+u*u*(p?3:5)
  c.save();c.translate(hole.x,hole.y);c.rotate(a)
  if(!p){c.translate(d*(1-u),0);c.scale(1-u,1-u);fighter(colors[t]);c.restore();continue}
  let R=d*(1-u*u),bend=Math.sin(Math.PI*u),size=1-u**3
@@ -99,6 +99,7 @@ function strike(a,b){
  say('Nuclear strike · See you in 1,000 years')
 }
 $('#fire').onclick=()=>{
+ if(finish)return
  armed=armed?null:selected&&selected.t===1&&ready(selected)?selected:P.find(p=>p.t===1&&ready(p))
  selected=drag=null;hud()
 }
@@ -112,7 +113,7 @@ function resize(){
 }
 new ResizeObserver(resize).observe(canvas);resize()
 function reset(i){
- falling=[];armed=null;hole={x:190,y:[336,300,375,222,292][i],r:[29,31,32,23,22][i]};level=i;F=[];fx=[];clock=until=0;next=[0,0,3,3.6];selected=drag=null
+ finish=null;falling=[];armed=null;hole={x:190,y:[336,300,375,222,292][i],r:[29,31,32,23,22][i]};level=i;F=[];fx=[];clock=until=0;next=[0,0,3,3.6];selected=drag=null
  let bag=[],flip=Math.random()<.5
  P=levels[i][1].map(([x,y,t=0])=>{
  if(!bag.length)bag=[0,1,2,3,4,5]
@@ -140,11 +141,11 @@ function hud(){
 function dialog(m){
  armed=null;mode=m;running=false;drag=selected=null;$('aside').hidden=false
  const start=m==='menu',win=m==='win',paused=m==='pause'
- $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.3':levels[level][0]
+ $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.4':levels[level][0]
  $('h1').textContent=start?'Planet Takeover':paused?'Paused':win?(level===4?'Galaxy secured':'Sector secured'):'Fleet lost'
  $('nav').hidden=!start
  $('nav').replaceChildren(...levels.map(([name],i)=>{let b=document.createElement('button');b.textContent=i+1;b.className=i===level?'active':'';b.onclick=()=>{reset(i);dialog('menu')};return b}))
- $('#help').innerHTML=start||paused?'<b>Your planets wear cyan wings.</b> Drag from a blue planet to reinforce a colony or attack. Swipe through a route to cut it.<br><br>Reverse a friendly route by dragging back. Full slots? The oldest route moves. Reinforce to unlock more at 10 and 30. Dashed lanes are paused. At 100, spend 50 to nuke any target, even yours. After 1,000 years (30s) it resets to neutral.':win?'Your fleet controls this sector.':'Try expanding to nearby gray planets first.'
+ $('#help').innerHTML=start||paused?'<b>Your planets wear cyan wings.</b> Drag from a blue planet to reinforce a colony or attack. Swipe through a route to cut it.<br><br>Reverse a friendly route by dragging back. Full slots? The oldest route moves. Reinforce to unlock more at 10 and 30. Dashed lanes are paused. At 100, spend 50 to nuke any target, even yours. Fallout lasts 1,000 years (30s). Disable or capture the last rival to win.':win?'Your fleet controls this sector.':'Try expanding to nearby gray planets first.'
  $('#go').textContent=start?'Play · '+levels[level][0]:paused?'Resume':win?(level===4?'Play again':'Next sector'):'Retry'
  $('#again').textContent=start?'Shuffle planets':paused?'Restart with new map':'Choose sector'
 }
@@ -173,7 +174,7 @@ function pos(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left-
 const hit=q=>P.filter(p=>dist(p,q)<Math.max(31,p.r+5)).sort((a,b)=>dist(a,q)-dist(b,q))[0]
 const side=(a,b,p)=>(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)
 canvas.onpointerdown=e=>{
- if(!running||drag)return
+ if(!running||drag||finish)return
  canvas.setPointerCapture(e.pointerId)
  let q=pos(e),a=hit(q)
  drag={id:e.pointerId,start:q,q,a:a?.t===1?a:null}
@@ -217,6 +218,11 @@ function think(t){
  next[t]=clock+3.6-level*.39+rand(.6)
 }
 function step(dt){
+ if(finish){
+ clock+=dt
+ if(clock>=finish.at)dialog(finish.result)
+ return
+ }
  clock+=dt
  for(let p of P)if(p.wake&&p.wake<=clock){
  p.t=0;p.n=0;p.wake=0;p.reload=0;p.send=0;p.kind=3;p.hull=0;p.ash=true
@@ -252,9 +258,17 @@ function step(dt){
  })
 
  fx=fx.filter(x=>clock-x.time<.65)
- if(falling.some(f=>f.p?.t&&!P.some(p=>p.t===f.p.t)))return hud()
- if(!P.some(p=>p.t===1))dialog('loss')
- else if(!P.some(p=>p.t>1))dialog('win')
+ const blue=P.some(p=>p.t===1&&!off(p))
+ const rivals=P.some(p=>p.t>1&&!off(p))
+ if(!blue||!rivals){
+ const result=blue?'win':'loss'
+ let at=clock
+ for(let p of P)if(off(p))at=Math.max(at,p.wake-30+2.6)
+ for(let f of falling)if(f.p&&(blue?f.p.t>1:f.p.t===1))at=Math.max(at,f.time+8)
+ if(at>clock){
+ finish={at,result};drag=selected=armed=null
+ }else dialog(result)
+ }
  hud()
 }
 const stars=Array.from({length:390},()=>[rand(800)-200,rand(1000)-200,rand(1.25)])
@@ -407,6 +421,46 @@ function fighter(color){
  poly('#112447',[[6,0],[0,-2],[-2,0],[0,2]])
  c.fillStyle=color;c.fillRect(-6,-1,4,2)
 }
+function eruption(p){
+ const age=clock+30-p.wake
+ if(age<0||age>2.6)return
+ const k=age/2.6,r=p.r
+ c.save();c.translate(p.x,p.y)
+ let radius=r+100*(1-(1-k)**3)
+ const glow=c.createRadialGradient(0,0,0,0,0,radius)
+ glow.addColorStop(0,'#fffbe0');glow.addColorStop(.32,'#ffbb37');glow.addColorStop(.7,'#f34413a0');glow.addColorStop(1,'#f52b0000')
+ c.globalAlpha=Math.max(0,1-age*.82);c.fillStyle=glow;circle(0,0,radius);c.fill()
+ for(let j=0;j<2;j++){
+ let t=(age-j*.22)/1.65
+ if(t<0||t>1)continue
+ c.globalAlpha=(1-t)**2;c.strokeStyle=j?'#ff981f':'#fff3aa';c.lineWidth=7*(1-t)+1
+ circle(0,0,8+(r+128)*Math.sqrt(t));c.stroke()
+ }
+ for(let i=0;i<46;i++){
+ let a=i*2.4,d=(1-Math.exp(-age*2))*(r+30+56*Math.sin(i*37)**2)
+ let x=d*Math.cos(a),y=d*Math.sin(a)+k*k*36
+ c.globalAlpha=(1-k)**2
+ line({x:x*.89,y:y*.89},{x,y},i%2?'#ff7837':'#fff0a0',1+i%3)
+ }
+ c.translate(0,-r*.4)
+ let rise=1-Math.exp(-3*age),h=rise*Math.min(85,p.y-25),w=rise*(r+28)
+ c.globalAlpha=Math.min(1,(1-k)*2.2)
+ for(let i=0;i<18;i++){
+ let u=i/18
+ circle(Math.sin(i*4+age)*5,-u*h,4+rise*(6+5*Math.cos(i*5)))
+ c.fillStyle=i%2?'#ff9a23':'#be4722';c.fill()
+ }
+ for(let j=0;j<24;j++){
+ let u=Math.cos(2.4*j)
+ let x=w*u*.82,y=-h+Math.sin(j*3+age*2)*9+u*u*9
+ let rr=rise*(12+10*Math.sin(j*9)**2)
+ let g=c.createRadialGradient(x,y+rr*.55,0,x,y,rr)
+ g.addColorStop(0,k<.42?'#fffac2':'#fa9349');g.addColorStop(.48,k<.45?'#ff8e19':'#a24827');g.addColorStop(1,k<.25?'#e33c0b':'#46343a')
+ circle(x,y,rr);c.fillStyle=g;c.fill()
+ }
+ c.restore()
+}
+
 function draw(){
  c.clearRect(-ox/scale,-oy/scale,canvas.clientWidth/scale,canvas.clientHeight/scale)
  for(let [x,y,r] of stars){c.fillStyle='rgba(205,224,255,'+(.45+.25*Math.sin(x+clock))+')';circle(x,y,r);c.fill()}
@@ -421,7 +475,8 @@ function draw(){
  fighter(colors[t]);c.restore()
  }
  for(let p of P)planet(p)
- for(let f of fx){let k=(clock-f.time)/.65;c.globalAlpha=1-k;c.strokeStyle=f.color;c.lineWidth=4;circle(f.p.x,f.p.y,25+k*48);c.stroke();c.globalAlpha=1}
+ for(let p of P)if(off(p))eruption(p)
+ for(let f of fx){let k=(clock-f.time)/.65;if(k>=1)continue;c.globalAlpha=1-k;c.strokeStyle=f.color;c.lineWidth=4;circle(f.p.x,f.p.y,25+k*48);c.stroke();c.globalAlpha=1}
 }
 let last=0
 function frame(time){
