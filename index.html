@@ -128,7 +128,7 @@ function reset(i){
  hud()
 }
 function hud(){
- Array.from($('#bar').children).forEach((e,i)=>e.style.flex=P.filter(p=>p.t===i+1).reduce((n,p)=>n+p.n,0)+F.filter(f=>f.t===i+1).length)
+ Array.from($('#bar').children).forEach((e,i)=>{let v=String(P.filter(p=>p.t===i+1).reduce((n,p)=>n+p.n,0)+F.filter(f=>f.t===i+1).length);if(e.style.flexGrow!==v)e.style.flexGrow=v})
  if(armed&&(!ready(armed)||armed.t!==1))armed=null
  let fire=$('#fire'),charge=Math.floor(Math.max(0,...P.filter(p=>p.t===1&&!off(p)).map(p=>p.n)))
  let available=P.some(p=>p.t===1&&ready(p))
@@ -136,12 +136,13 @@ function hud(){
  fire.disabled=!available
  let msg=armed?'Cancel targeting':available?'☢  Nuclear strike · −50':charge===100?'☢  Recharging · '+delay+'s':'☢  Nuclear charge   '+charge+' / 100'
  if(fire.textContent!==msg)fire.textContent=msg
- $('footer').textContent=armed?'Tap ANY target · Friendly fire is on':clock<until?notice:selected?'Tap a destination · Swipe across a lane to cut':'Drag from blue to send  ·  Swipe across a route to cut'
+ let tip=armed?'Tap ANY target · Friendly fire is on':clock<until?notice:selected?'Tap a destination · Swipe across a lane to cut':'Drag from blue to send  ·  Swipe across a route to cut'
+ let foot=$('footer');if(foot.textContent!==tip)foot.textContent=tip
 }
 function dialog(m){
  armed=null;mode=m;running=false;drag=selected=null;$('aside').hidden=false
  const start=m==='menu',win=m==='win',paused=m==='pause'
- $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.6':levels[level][0]
+ $('#tag').textContent=start?'TACTICAL CONQUEST  /  V1.7':levels[level][0]
  $('h1').textContent=start?'Planet Takeover':paused?'Paused':win?(level===4?'Galaxy secured':'Sector secured'):'Fleet lost'
  $('nav').hidden=!start
  $('nav').replaceChildren(...levels.map(([name],i)=>{let b=document.createElement('button');b.textContent=i+1;b.className=i===level?'active':'';b.onclick=()=>{reset(i);dialog('menu')};return b}))
@@ -151,11 +152,17 @@ function dialog(m){
 }
 function play(){last=0;running=true;$('aside').hidden=true;hud()}
 $('#go').onclick=()=>{if(mode==='win')reset((level+1)%5);if(mode==='loss')reset(level);play()}
-$('#again').onclick=()=>{if(mode==='pause'){reset(level);play()}else{if(mode==='menu')reset(level);dialog('menu')}}
+$('#again').onclick=()=>{if(mode==='pause'){reset(level);play()}else{reset(level);dialog('menu')}}
 $('#pause').onclick=()=>dialog('pause');$('#menu').onclick=()=>dialog('menu')
+document.onkeydown=e=>{
+ if(e.key==='Escape'||e.key==='p'||e.key==='P'){e.preventDefault();running?dialog('pause'):mode==='pause'&&play()}
+ else if(e.key==='Enter'&&!running&&!$('aside').hidden){e.preventDefault();$('#go').click()}
+ else if((e.key==='n'||e.key==='N')&&running&&!finish)$('#fire').click()
+}
 document.onvisibilitychange=()=>{if(document.hidden&&running)dialog('pause')}
 function connect(a,b){
- if(a===b||a.t!==1||a.routes.length>=cap(a)||a.routes.includes(b))return
+ if(a===b||a.t!==1||a.routes.includes(b))return
+ if(a.routes.length>=cap(a))return say(cap(a)<3?'Routes full · Reach '+(cap(a)===1?10:30)+' to unlock another':'Routes full · Swipe to cut one first')
  if(off(a)||off(b))return say('Planet offline')
  if(blocked(a,b))return say('Black hole · Route via another planet')
  // Validate the new direction before removing the old one.
@@ -251,8 +258,8 @@ function step(dt){
  })
 
  fx=fx.filter(x=>clock-x.time<.65)
- const blue=P.some(p=>p.t===1&&!off(p))
- const rivals=P.some(p=>p.t>1&&!off(p))
+ const blue=P.some(p=>p.t===1&&!off(p))||F.some(f=>f.t===1)
+ const rivals=P.some(p=>p.t>1&&!off(p))||F.some(f=>f.t>1)
  if(!blue||!rivals){
  const result=blue?'win':'loss'
  let at=clock
@@ -340,6 +347,7 @@ function planet(p,plain=false){
  let [x,y,s]=sprites[p.kind]
  if(p.ash&&!p.t){c.fillStyle='#999';c.fillRect(-r,-r,2*r,2*r);c.globalCompositeOperation='luminosity'}
  if(art.naturalWidth)c.drawImage(art,x-s,y-s,s*2,s*2,-r,-r,2*r,2*r)
+ else drawFallback(p.kind,r)
  c.globalCompositeOperation='source-over'
  if(!p.t&&!p.ash){c.fillStyle='#252e48a6';c.fillRect(-r,-r,r*2,r*2)}
  c.restore()
@@ -374,6 +382,16 @@ function planet(p,plain=false){
  c.fillStyle='#ffd069';c.font='bold 10px system-ui';c.fillText('YEARS',0,9);c.font='bold 15px system-ui';c.fillText(years(p),0,-5)
  }
  c.restore()
+}
+// Drawn stand-in for Planets.png, so the game still looks right without the image file.
+const tints=[['#f4c27a','#b0612e','#5a2a18'],['#8fe3ff','#2a7fc9','#0d2a5e'],['#c8f08a','#4f9a43','#173a22'],['#d9d9d9','#8a8f9c','#3b3f4c'],['#ffb0d4','#b0479a','#3c1440'],['#ffe28a','#d0892a','#5e2e0c']]
+function drawFallback(kind,r){
+ let [a,b,d]=tints[kind],g=c.createRadialGradient(-r*.35,-r*.4,r*.1,0,0,r*1.05)
+ g.addColorStop(0,a);g.addColorStop(.55,b);g.addColorStop(1,d)
+ c.fillStyle=g;c.fillRect(-r,-r,2*r,2*r)
+ c.globalAlpha=.25;c.strokeStyle=a;c.lineWidth=r*.12
+ for(let i=-2;i<=2;i++){c.beginPath();c.ellipse(0,i*r*.32,r*1.2,r*.1,.2*kind-.4,0,Math.PI*2);c.stroke()}
+ c.globalAlpha=1
 }
 function poly(color,v){
  c.beginPath();for(let [x,y] of v)c.lineTo(x,y);c.closePath();c.fillStyle=color;c.fill()
@@ -473,7 +491,7 @@ function draw(){
 }
 let last=0
 function frame(time){
- let dt=last?(time-last)/1000:0;last=time
+ let dt=last?Math.min(.25,(time-last)/1000):0;last=time
  while(running&&dt>0){let delta=Math.min(.04,dt);step(delta);dt-=delta}
  draw();requestAnimationFrame(frame)
 }
